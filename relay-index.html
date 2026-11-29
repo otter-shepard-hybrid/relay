@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RELAY v0.1 · Harness home</title>
+<!--
+  RELAY v0.1 · the smallest page that talks to the home bridge from any device.
+  Lives on GitHub Pages (public repo): it holds NO url, NO token, NO work content. You type the tunnel url + token on each device.
+  Contract bridge-1 · uses GET /health · POST /say · GET /rows (new on the bridge: see the bridge delta).
+  Regions §0-§6 follow the harness macrostructure: MANIFEST · LOOK · FRAME · CONTRACT · DATA · ENGINE · BOOT.
+-->
+<style>
+/* §1 LOOK · tokens (locked) */
+:root{--bg:#0b1824;--paper:#0f2236;--ink:#d6e7f4;--muted:#86a0b6;--line:#26445f;--blue:#4a9fe0;--or:#f26a1b;--ok:#3bb273;--red:#e0574f}
+/* §1 LOOK · components (may drift) */
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 'Segoe UI',system-ui,sans-serif}
+#app{display:grid;grid-template-rows:auto auto 1fr auto;height:100%;max-width:820px;margin:0 auto}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:2px solid var(--or)}
+header b{letter-spacing:.2em}#ver{font:700 10px Consolas,monospace;background:var(--or);color:#07111b;padding:2px 6px;border-radius:3px}
+.dot{width:12px;height:12px;border-radius:50%;background:#3a3f45;flex:none}.dot.ok{background:var(--ok)}.dot.busy{background:var(--or)}.dot.wait{background:var(--red)}
+#st{font:12px Consolas,monospace;color:var(--muted);margin-left:auto;text-align:right}
+#cfg{display:grid;grid-template-columns:1.4fr 1fr auto auto;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line)}
+input,textarea,select{background:#07111b;color:var(--ink);border:1px solid var(--line);font:14px system-ui;padding:6px;border-radius:4px;width:100%}
+button{font:700 12px system-ui;letter-spacing:.06em;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:4px;padding:6px 10px;cursor:pointer}
+button.on{background:var(--blue);border-color:var(--blue);color:#07111b}
+#log{overflow:auto;padding:10px 12px}
+.m{margin:0 0 10px;white-space:pre-wrap}.u{color:var(--or)}.u::before{content:'THOM · ';font:700 10px Consolas,monospace}
+.a::before{content:'ENGINEER · ';font:700 10px Consolas,monospace;color:var(--blue)}.x{color:var(--muted);font:12px Consolas,monospace}.err{color:var(--red)}
+#in{display:grid;grid-template-columns:1fr auto;gap:6px;padding:8px 12px;border-top:1px solid var(--line)}
+@media(max-width:560px){#cfg{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<!-- §2 FRAME -->
+<div id="app">
+  <header><b>RELAY</b><span id="ver"></span><i id="dot" class="dot"></i><span id="st">not connected</span></header>
+  <div id="cfg">
+    <input id="url" placeholder="bridge url · https://….trycloudflare.com" autocomplete="off">
+    <input id="tok" type="password" placeholder="token · intray/chat/token.txt" autocomplete="off">
+    <select id="per"><option>engineer</option><option>default</option></select>
+    <button id="con" class="on">CONNECT</button>
+  </div>
+  <div id="log"></div>
+  <div id="in"><textarea id="tx" rows="2" placeholder="Ctrl + Enter = send"></textarea><button id="send" class="on">SEND</button></div>
+</div>
+<script>
+'use strict';
+/* §0 MANIFEST */
+const RIG={name:'RELAY',v:'0.1',contract:'bridge-1',origin:'home'};
+
+/* §3 CONTRACT · the only door to the bridge */
+const C={url:'',tok:'',per:'engineer',up:false,after:-1,rows:[]};
+async function call(path,body){
+  const r=await fetch(C.url+path,{method:body?'POST':'GET',headers:{'x-harness-token':C.tok,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({})); if(!r.ok||j.ok===false) throw new Error(j.why||('HTTP '+r.status)); return j; }
+const why=e=>/fetch|network|load failed/i.test(e.message)?'no answer: tunnel down, wrong url, or the bridge is not sending CORS for this page':e.message;
+
+/* §4 DATA · settings live on this device only, never in the repo (the token changes each bridge start) */
+const K='relay.v0';
+function load(){ try{ Object.assign(C,JSON.parse(localStorage.getItem(K)||'{}')); }catch(_){ } }
+function keep(){ try{ localStorage.setItem(K,JSON.stringify({url:C.url,tok:C.tok,per:C.per})); }catch(_){ } }
+
+/* §5 ENGINE */
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function status(t,k){ $('st').textContent=t; $('dot').className='dot'+(k?' '+k:''); }
+function draw(){ const L=$('log'), end=L.scrollTop+L.clientHeight>=L.scrollHeight-30;
+  L.innerHTML=C.rows.slice(-80).map(r=>{ const t=esc(String(r.at||'').slice(11,16));
+    if(r.kind==='user') return `<p class="m u">${esc(r.text)}</p>`;
+    if(r.kind==='assistant') return `<p class="m a">${esc(r.text)}</p>`;
+    if(r.kind==='error') return `<p class="m err">${t} ${esc(r.text)}</p>`;
+    if(r.kind==='tool') return `<p class="m x">${t} ${esc(r.tool)}</p>`;
+    if(r.kind==='approval') return `<p class="m x">${t} ${esc(r.tool)} wants approval · v0 answers approvals at home only</p>`;
+    if(r.kind==='result') return `<p class="m x">${t} turn done · ${esc(r.secs)} s</p>`;
+    return ''; }).join('');
+  if(end) L.scrollTop=L.scrollHeight; }
+async function pull(){ if(!C.up) return;
+  try{ const h=await call('/health'), busy=!!(h.lanes||{})[C.per], wait=(h.pending||[]).length;
+    const j=await call('/rows?persona='+encodeURIComponent(C.per)+'&after='+C.after), R=Array.isArray(j)?j:(j.rows||[]);
+    if(R.length){ C.rows.push(...R); const n=R[R.length-1].n; C.after=(n!==undefined)?n:(j.last??C.after); draw(); }
+    status(C.per.toUpperCase()+' · '+(wait?'approval waiting at home':busy?'working…':'ready'),wait?'wait':busy?'busy':'ok'); }
+  catch(e){ status('[STOP] '+why(e),'wait'); } }
+async function connect(){
+  C.url=$('url').value.trim().replace(/\/+$/,''); C.tok=$('tok').value.trim(); C.per=$('per').value; keep();
+  if(!/^https:\/\//.test(C.url)) return status('[STOP] the bridge url must start with https:// (the tunnel address)','wait');
+  C.up=false; C.rows=[]; C.after=-1; draw(); status('connecting…','busy');
+  try{ const h=await call('/health'); if(!('lanes' in h)) throw new Error('the bridge answered, but without lanes'); C.up=true; await pull(); }
+  catch(e){ status('[STOP] '+why(e),'wait'); } }
+async function send(){ const t=$('tx').value.trim(); if(!t) return;
+  if(!C.up) return status('[STOP] not connected · CONNECT first','wait');
+  try{ await call('/say',{text:t,persona:C.per}); $('tx').value=''; setTimeout(pull,400); }
+  catch(e){ status('[STOP] not sent · '+why(e)+' · your text stays in the box','wait'); } }
+
+/* §6 BOOT */
+$('ver').textContent='v'+RIG.v; load();
+$('url').value=C.url||''; $('tok').value=C.tok||''; $('per').value=C.per||'engineer';
+$('con').onclick=connect; $('send').onclick=send;
+$('tx').addEventListener('keydown',e=>{ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); send(); } });
+setInterval(()=>{ if(!document.hidden) pull(); },2500);
+if(C.url&&C.tok) connect();
+</script>
+</body></html>
